@@ -52,8 +52,8 @@ out — it never sends spawn parameters. The server:
 - spawns from the snapshot it took at trigger time, so a crafted packet cannot
   conjure a horde an admin never configured.
 
-See [PORT.md](PORT.md) for the B41 → B42.20 API differences and the bugs fixed
-along the way.
+The B41 → B42.20 API differences and the bugs fixed along the way are written
+up in the private `Delirium-Claude` notes repo (`claude/Delirium-Horde.md`).
 
 ## Credits
 
