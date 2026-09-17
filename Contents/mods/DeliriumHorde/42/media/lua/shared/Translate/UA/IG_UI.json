@@ -1,0 +1,22 @@
+{
+    "IGUI_DelHor_Title": "Подія орди",
+    "IGUI_DelHor_EditTitle": "Редагування події",
+    "IGUI_DelHor_ListTitle": "Події орди",
+    "IGUI_DelHor_EventNumber": "Подія",
+    "IGUI_DelHor_Name": "Назва",
+    "IGUI_DelHor_ZombiesNumber": "Кількість зомбі",
+    "IGUI_DelHor_Radius": "Радіус появи",
+    "IGUI_DelHor_SpawnDelay": "Затримка появи (реальні секунди)",
+    "IGUI_DelHor_LoopCycles": "Повторів",
+    "IGUI_DelHor_LoopCooldown": "Перезарядка повтору (ігрові хвилини)",
+    "IGUI_DelHor_ZombiesOutfit": "Одяг зомбі",
+    "IGUI_DelHor_PickNewSquare": "Обрати клітинку",
+    "IGUI_DelHor_Spawn": "Створити",
+    "IGUI_DelHor_Save": "Зберегти",
+    "IGUI_DelHor_Edit": "Редагувати",
+    "IGUI_DelHor_Delete": "Видалити",
+    "IGUI_DelHor_NoEvents": "Подій поки немає",
+    "IGUI_DelHor_Spent": "вичерпано",
+    "IGUI_DelHor_PickedSquare": "Обрана клітинка",
+    "IGUI_DelHor_TriggerDistance": "Дистанція спрацювання"
+}
