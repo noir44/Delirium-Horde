@@ -11,8 +11,12 @@ DelHorEvents = DelHorEvents or {}
 -- role="admin" (vanilla's own AdminContextMenu, gated the same way, was
 -- missing from that client's menu too). getAccessLevel() is the value the
 -- server actually enforces, so gate on that and keep isAdmin() as a fast path.
+--
+-- "Is this single player?" is asked with isClient(), like vanilla's own admin
+-- menus do. The old getGameMode() ~= "Multiplayer" test let every ordinary
+-- player on the server see the menu.
 local function canManageEvents()
-    if getWorld():getGameMode() ~= "Multiplayer" then return true end
+    if not isClient() then return true end
     if isAdmin() then return true end
 
     local level = getAccessLevel()
