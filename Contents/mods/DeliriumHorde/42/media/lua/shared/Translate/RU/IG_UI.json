@@ -18,5 +18,17 @@
     "IGUI_DelHor_NoEvents": "Событий пока нет",
     "IGUI_DelHor_Spent": "исчерпано",
     "IGUI_DelHor_PickedSquare": "Выбранная клетка",
-    "IGUI_DelHor_TriggerDistance": "Дистанция срабатывания"
+    "IGUI_DelHor_TriggerDistance": "Дистанция срабатывания",
+    "IGUI_DelHor_Description": "Описание",
+    "IGUI_DelHor_Search": "Поиск по названию",
+    "IGUI_DelHor_SelectAll": "Выделить все",
+    "IGUI_DelHor_SelectedCount": "Выбрано: %1   Показано: %2 из %3",
+    "IGUI_DelHor_MultiSelectHint": "Ctrl+клик: несколько, Shift+клик: диапазон",
+    "IGUI_DelHor_NothingFound": "Ничего не найдено",
+    "IGUI_DelHor_BulkEditTitle": "Редактирование событий: %1",
+    "IGUI_DelHor_BulkHint": "Меняются только отмеченные строки. Правка поля отмечает его сама.",
+    "IGUI_DelHor_LoopAdd": "Прибавить",
+    "IGUI_DelHor_LoopSet": "Установить",
+    "IGUI_DelHor_ZombieFlags": "Состояние зомби",
+    "IGUI_DelHor_DeleteConfirm": "Удалить событий: %1?"
 }

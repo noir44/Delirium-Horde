@@ -15,6 +15,8 @@ DelHorEvents.MAX_ZOMBIES = 500
 DelHorEvents.MAX_RADIUS = 100
 DelHorEvents.MAX_TRIGGER_DISTANCE = 200
 DelHorEvents.MAX_NAME_LENGTH = 40
+DelHorEvents.MAX_DESCRIPTION_LENGTH = 200
+DelHorEvents.MAX_LOOP_CYCLES = 9999
 
 function DelHorEvents.count(tbl)
     if not tbl then return 0 end

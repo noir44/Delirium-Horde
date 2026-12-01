@@ -18,6 +18,20 @@ invulnerable / sitting) and a health multiplier, plus:
 Two world markers are drawn while the window is open: a red circle for the spawn
 box and a yellow one for the trigger radius.
 
+Every event also has an optional free-text **Description**.
+
+**Horde Event → Edit Event** opens the list of all events:
+
+- a search box filters the list by name;
+- click selects one row, Ctrl+click toggles rows, Shift+click selects a range,
+  *Select all* takes everything the search shows (press again to clear);
+- **Edit** with one row opens the usual window; with several it opens a bulk
+  window, where only the ticked rows are written into every selected event
+  (editing a field ticks its row). Repeats can be *added* to each event's
+  current count or *set* outright; either re-arms spent events;
+- **Delete** with several rows asks for confirmation first;
+- the list keeps its scroll position and selection when it is refreshed.
+
 **Horde Event → Delete Event** lists the live zones by index, plus *Delete All*.
 
 Zones live in the global ModData table `DelHor.eventList` and survive restarts.
@@ -46,7 +60,8 @@ The client is presentation and timing only. It reports `TriggerEvent {index}`
 when a player walks into a zone and `SpawnHorde {index}` when the delay runs
 out — it never sends spawn parameters. The server:
 
-- accepts `AddEvent` / `DeleteEvent` only from an `admin` access level,
+- accepts `AddEvent` / `UpdateEvent` / `BulkUpdateEvents` / `DeleteEvent` /
+  `DeleteEvents` only from an `admin` access level,
 - clamps every stored number (max 500 zombies, radius 100, trigger distance 200),
 - checks the player really is near the zone, against its own copy of the position,
 - spawns from the snapshot it took at trigger time, so a crafted packet cannot

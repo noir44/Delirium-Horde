@@ -34,15 +34,23 @@ local function clampNumber(value, min, max, default)
     return n
 end
 
-local function sanitizeName(value)
+local function sanitizeText(value, maxLength)
     if type(value) ~= "string" then return "" end
 
-    local name = string.gsub(value, "^%s*(.-)%s*$", "%1")
-    if string.len(name) > DelHorEvents.MAX_NAME_LENGTH then
-        name = string.sub(name, 1, DelHorEvents.MAX_NAME_LENGTH)
+    local text = string.gsub(value, "^%s*(.-)%s*$", "%1")
+    if string.len(text) > maxLength then
+        text = string.sub(text, 1, maxLength)
     end
 
-    return name
+    return text
+end
+
+local function sanitizeName(value)
+    return sanitizeText(value, DelHorEvents.MAX_NAME_LENGTH)
+end
+
+local function sanitizeDescription(value)
+    return sanitizeText(value, DelHorEvents.MAX_DESCRIPTION_LENGTH)
 end
 
 DelHorEvents.UpdateClients = function()
@@ -74,11 +82,12 @@ local function sanitize(values)
 
     return {
         name = sanitizeName(values.name),
+        description = sanitizeDescription(values.description),
         zNumber = clampNumber(values.zNumber, 1, DelHorEvents.MAX_ZOMBIES, 1),
         radius = clampNumber(values.radius, 0, DelHorEvents.MAX_RADIUS, 0),
         triggerDistance = clampNumber(values.triggerDistance, 1, DelHorEvents.MAX_TRIGGER_DISTANCE, 20),
         delay = clampNumber(values.delay, 0, 3600, 0),
-        loopCycles = clampNumber(values.loopCycles, 0, 9999, 0),
+        loopCycles = clampNumber(values.loopCycles, 0, DelHorEvents.MAX_LOOP_CYCLES, 0),
         loopCooldown = clampNumber(values.loopCooldown, 0, 9999, 0),
         currCooldown = 0,
         zOutfit = values.zOutfit,
@@ -148,11 +157,115 @@ DelHorEvents.UpdateEvent = function(index, values, playerObj)
     DelHorEvents.UpdateClients()
 end
 
+-- Applies only the fields present in `fields` to every listed event, so one
+-- packet can re-arm a hundred events without flattening their names, places
+-- and other settings into copies of each other.
+local function applyBulkFields(event, fields)
+    local rearm = false
+
+    if fields.description ~= nil then
+        event.description = sanitizeDescription(fields.description)
+    end
+    if fields.zNumber ~= nil then
+        event.zNumber = clampNumber(fields.zNumber, 1, DelHorEvents.MAX_ZOMBIES, event.zNumber or 1)
+    end
+    if fields.radius ~= nil then
+        event.radius = clampNumber(fields.radius, 0, DelHorEvents.MAX_RADIUS, event.radius or 0)
+    end
+    if fields.triggerDistance ~= nil then
+        event.triggerDistance = clampNumber(fields.triggerDistance, 1, DelHorEvents.MAX_TRIGGER_DISTANCE,
+                event.triggerDistance or 20)
+    end
+    if fields.delay ~= nil then
+        event.delay = clampNumber(fields.delay, 0, 3600, event.delay or 0)
+    end
+
+    if fields.loopCycles ~= nil then
+        local value = math.floor(clampNumber(fields.loopCycles, 0, DelHorEvents.MAX_LOOP_CYCLES, 0))
+        if fields.loopMode == "add" then
+            -- Adding nothing must not quietly re-arm a spent event.
+            if value > 0 then
+                event.loopCycles = math.min((event.loopCycles or 0) + value, DelHorEvents.MAX_LOOP_CYCLES)
+                rearm = true
+            end
+        else
+            event.loopCycles = value
+            rearm = true
+        end
+    end
+
+    if fields.loopCooldown ~= nil then
+        event.loopCooldown = clampNumber(fields.loopCooldown, 0, 9999, event.loopCooldown or 0)
+        if event.currCooldown and event.currCooldown > event.loopCooldown then
+            event.currCooldown = event.loopCooldown
+        end
+    end
+
+    -- nil is a real choice here ("no outfit"), so the outfit travels in a
+    -- table whose presence says "change it".
+    if type(fields.outfit) == "table" and fields.outfit.set then
+        event.zOutfit = fields.outfit.zOutfit
+        event.femChance = fields.outfit.femChance
+    end
+
+    if fields.zHealth ~= nil then
+        event.zHealth = clampNumber(fields.zHealth, 0, 2, event.zHealth or 1)
+    end
+
+    if type(fields.flags) == "table" then
+        event.isKnockedDown = fields.flags.isKnockedDown == true
+        event.isCrawler = fields.flags.isCrawler == true
+        event.isFakeDead = fields.flags.isFakeDead == true
+        event.isFallOnFront = fields.flags.isFallOnFront == true
+        event.isInvulnerable = fields.flags.isInvulnerable == true
+        event.isSitting = fields.flags.isSitting == true
+    end
+
+    -- Same as saving a single event: new repeats re-arm it from scratch.
+    if rearm then
+        event.spent = nil
+        event.currCooldown = 0
+    end
+end
+
+DelHorEvents.BulkUpdateEvents = function(args, playerObj)
+    if not isAdminPlayer(playerObj) then return end
+    if not DelHorEvents.eventList then return end
+    if not args or type(args.indexes) ~= "table" or type(args.fields) ~= "table" then return end
+
+    local changed = false
+    for _, index in pairs(args.indexes) do
+        local _, event = DelHorEvents.findByIndex(tonumber(index))
+        if event then
+            applyBulkFields(event, args.fields)
+            changed = true
+        end
+    end
+
+    if changed then
+        DelHorEvents.UpdateClients()
+    end
+end
+
 DelHorEvents.DeleteEvent = function(index, playerObj)
     if not isAdminPlayer(playerObj) then return end
     if not index then return end
 
     DelHorEvents.RemoveEvent(index)
+    DelHorEvents.UpdateClients()
+end
+
+DelHorEvents.DeleteEvents = function(indexes, playerObj)
+    if not isAdminPlayer(playerObj) then return end
+    if type(indexes) ~= "table" then return end
+
+    for _, index in pairs(indexes) do
+        index = tonumber(index)
+        -- -1 means "everything" to RemoveEvent; a list delete never asks for that.
+        if index and index ~= -1 then
+            DelHorEvents.RemoveEvent(index)
+        end
+    end
     DelHorEvents.UpdateClients()
 end
 
@@ -260,8 +373,12 @@ local function onClientCommand(module, command, playerObj, args)
         DelHorEvents.AddEvent(args, playerObj)
     elseif command == "UpdateEvent" then
         DelHorEvents.UpdateEvent(args and args.index, args, playerObj)
+    elseif command == "BulkUpdateEvents" then
+        DelHorEvents.BulkUpdateEvents(args, playerObj)
     elseif command == "DeleteEvent" then
         DelHorEvents.DeleteEvent(args and args.index, playerObj)
+    elseif command == "DeleteEvents" then
+        DelHorEvents.DeleteEvents(args and args.indexes, playerObj)
     elseif command == "TriggerEvent" then
         DelHorEvents.TriggerEvent(args and args.index, playerObj)
     elseif command == "SpawnHorde" then

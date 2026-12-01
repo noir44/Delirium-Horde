@@ -18,5 +18,17 @@
     "IGUI_DelHor_NoEvents": "No events yet",
     "IGUI_DelHor_Spent": "spent",
     "IGUI_DelHor_PickedSquare": "Picked Square",
-    "IGUI_DelHor_TriggerDistance": "Trigger Distance"
+    "IGUI_DelHor_TriggerDistance": "Trigger Distance",
+    "IGUI_DelHor_Description": "Description",
+    "IGUI_DelHor_Search": "Search by name",
+    "IGUI_DelHor_SelectAll": "Select all",
+    "IGUI_DelHor_SelectedCount": "Selected: %1   Shown: %2 of %3",
+    "IGUI_DelHor_MultiSelectHint": "Ctrl+click: several, Shift+click: range",
+    "IGUI_DelHor_NothingFound": "Nothing found",
+    "IGUI_DelHor_BulkEditTitle": "Edit events: %1",
+    "IGUI_DelHor_BulkHint": "Only ticked rows are changed. Editing a field ticks its row.",
+    "IGUI_DelHor_LoopAdd": "Add",
+    "IGUI_DelHor_LoopSet": "Set",
+    "IGUI_DelHor_ZombieFlags": "Zombie state",
+    "IGUI_DelHor_DeleteConfirm": "Delete events: %1?"
 }

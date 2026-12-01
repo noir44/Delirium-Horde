@@ -9,6 +9,7 @@ DelHor_EventListUI = ISCollapsableWindow:derive("DelHor_EventListUI")
 local FONT_HGT_SMALL = getTextManager():getFontHeight(UIFont.Small)
 local UI_BORDER_SPACING = 10
 local BUTTON_HGT = FONT_HGT_SMALL + 6
+local SEARCH_WID = 260
 
 -- Only one of these is worth having open; a second copy would just show the
 -- same list and fight over the selection.
@@ -31,6 +32,19 @@ function DelHor_EventListUI:createChildren()
 
     local x = UI_BORDER_SPACING + 1
     local y = self:titleBarHeight() + UI_BORDER_SPACING
+
+    self.search = ISTextEntryBox:new("", x, y, SEARCH_WID, BUTTON_HGT)
+    self.search:initialise()
+    self.search:instantiate()
+    self.search:setPlaceholderText(getText("IGUI_DelHor_Search"))
+    self.search.onTextChangeFunction = DelHor_EventListUI.onSearchChange
+    self.search.target = self
+    self:addChild(self.search)
+
+    self.countX = self.search:getRight() + UI_BORDER_SPACING
+    self.countY = y + (BUTTON_HGT - FONT_HGT_SMALL) / 2
+    y = y + BUTTON_HGT + UI_BORDER_SPACING
+
     local listBottom = self:getHeight() - UI_BORDER_SPACING * 2 - BUTTON_HGT
 
     self.list = ISScrollingListBox:new(x, y, self:getWidth() - x * 2, listBottom - y)
@@ -41,7 +55,10 @@ function DelHor_EventListUI:createChildren()
     self.list.joypadParent = self
     self.list.font = UIFont.Small
     self.list.drawBorder = true
-    self.list:setOnMouseDoubleClick(self, DelHor_EventListUI.onEdit)
+    self.list.ownerWindow = self
+    self.list.doDrawItem = DelHor_EventListUI.drawListItem
+    self.list.onMouseDown = DelHor_EventListUI.onListMouseDown
+    self.list:setOnMouseDoubleClick(self, DelHor_EventListUI.onListDoubleClick)
     self.list.anchorTop = true
     self.list.anchorBottom = true
     self.list.anchorLeft = true
@@ -51,6 +68,7 @@ function DelHor_EventListUI:createChildren()
     local buttonWid = UI_BORDER_SPACING * 2 + math.max(
             getTextManager():MeasureStringX(UIFont.Small, getText("IGUI_DelHor_Edit")),
             getTextManager():MeasureStringX(UIFont.Small, getText("IGUI_DelHor_Delete")),
+            getTextManager():MeasureStringX(UIFont.Small, getText("IGUI_DelHor_SelectAll")),
             getTextManager():MeasureStringX(UIFont.Small, getText("ContextMenu_DelHor_NewEvent")),
             getTextManager():MeasureStringX(UIFont.Small, getText("UI_Close")))
 
@@ -63,6 +81,8 @@ function DelHor_EventListUI:createChildren()
     self.deleteButton = self:addBottomButton(self.editButton:getRight() + UI_BORDER_SPACING, y, buttonWid,
             getText("IGUI_DelHor_Delete"), DelHor_EventListUI.onDelete)
     self.deleteButton:enableCancelColor()
+    self.selectAllButton = self:addBottomButton(self.deleteButton:getRight() + UI_BORDER_SPACING, y, buttonWid,
+            getText("IGUI_DelHor_SelectAll"), DelHor_EventListUI.onSelectAll)
 
     self.closeButton2 = self:addBottomButton(self:getWidth() - buttonWid - x, y, buttonWid,
             getText("UI_Close"), DelHor_EventListUI.close)
@@ -81,60 +101,215 @@ function DelHor_EventListUI:addBottomButton(x, y, width, title, onClick)
     return button
 end
 
--- Cheap stand-in for "has the list changed": the server replaces the whole
--- table on every update, so comparing indices catches adds, deletes and the
--- renames that come with an edit.
+-- Cheap stand-in for "has the list changed". Covers adds, deletes, renames and
+-- the fields shown in a row, so an in-place change (SP mutates the same table)
+-- is noticed as well as a replaced one.
 function DelHor_EventListUI:listSignature()
     if not DelHorEvents.eventList then return "" end
 
-    local parts = ""
+    local parts = {}
     for i, event in ipairs(DelHorEvents.eventList) do
-        parts = parts .. tostring(event.index) .. ":" .. tostring(event.name) .. ";"
+        parts[#parts + 1] = tostring(event.index) .. ":" .. tostring(event.name) .. ":" ..
+                tostring(event.description) .. ":" .. tostring(event.zNumber) .. ":" ..
+                tostring(event.loopCycles) .. ":" .. tostring(event.spent)
     end
-    return parts
+    return table.concat(parts, ";")
 end
 
-function DelHor_EventListUI:refresh()
-    local previousIndex = self:getSelectedIndex()
+function DelHor_EventListUI:getSearchText()
+    if not self.search then return "" end
+    local text = self.search:getInternalText() or ""
+    text = string.gsub(text, "^%s*(.-)%s*$", "%1")
+    return string.lower(text)
+end
+
+function DelHor_EventListUI:matchesSearch(event, query)
+    if query == "" then return true end
+    return string.find(string.lower(DelHorEvents.eventLabel(event)), query, 1, true) ~= nil
+end
+
+function DelHor_EventListUI:refresh(resetScroll)
+    -- The server answers every change by replacing the whole list, and the
+    -- client sees it empty for a moment before the new copy arrives. Remember
+    -- the scroll position only while there is something to scroll, so that
+    -- empty moment cannot throw the admin back to the top of 200 events.
+    if self.list:size() > 0 then
+        self.savedScroll = self.list:getYScroll()
+    end
+    if resetScroll then
+        self.savedScroll = 0
+    end
 
     self.list:clear()
+    self.list.selected = 0
     self.signature = self:listSignature()
 
     if not DelHorEvents.eventList then return end
 
+    -- Selection is by event.index, which survives the list being replaced.
+    -- Drop what no longer exists, but not during the empty moment above.
+    if #DelHorEvents.eventList > 0 then
+        local alive = {}
+        for i, event in ipairs(DelHorEvents.eventList) do
+            alive[event.index] = true
+        end
+        for index, _ in pairs(self.selectedSet) do
+            if not alive[index] then self.selectedSet[index] = nil end
+        end
+    end
+
+    local query = self:getSearchText()
+
     for i, event in ipairs(DelHorEvents.eventList) do
-        local square = event.centralSquare or {}
-        local text = DelHorEvents.eventLabel(event) ..
-                "   [" .. tostring(square.x) .. ", " .. tostring(square.y) .. ", " .. tostring(square.z) .. "]" ..
-                "   " .. getText("IGUI_DelHor_ZombiesNumber") .. ": " .. tostring(event.zNumber) ..
-                "   " .. getText("IGUI_DelHor_LoopCycles") .. ": " .. tostring(event.loopCycles)
+        if self:matchesSearch(event, query) then
+            local square = event.centralSquare or {}
+            local text = DelHorEvents.eventLabel(event) ..
+                    "   [" .. tostring(square.x) .. ", " .. tostring(square.y) .. ", " .. tostring(square.z) .. "]" ..
+                    "   " .. getText("IGUI_DelHor_ZombiesNumber") .. ": " .. tostring(event.zNumber) ..
+                    "   " .. getText("IGUI_DelHor_LoopCycles") .. ": " .. tostring(event.loopCycles)
 
-        if event.spent then
-            text = text .. "   (" .. getText("IGUI_DelHor_Spent") .. ")"
+            if event.spent then
+                text = text .. "   (" .. getText("IGUI_DelHor_Spent") .. ")"
+            end
+
+            local description = event.description
+            if description == "" then description = nil end
+
+            local item = self.list:addItem(text, event, description)
+            item.description = description
+            item.textWid = getTextManager():MeasureStringX(UIFont.Small, text)
         end
+    end
 
-        self.list:addItem(text, event)
+    local total = self.list:size() * self.list.itemheight
+    self.list:setScrollHeight(total)
+    self.list.smoothScrollTargetY = nil
+    self.list.smoothScrollY = nil
 
-        if previousIndex and event.index == previousIndex then
-            self.list.selected = i
-        end
+    if self.list:size() > 0 then
+        local scroll = self.savedScroll or 0
+        local minScroll = -math.max(0, total - self.list:getHeight())
+        if scroll < minScroll then scroll = minScroll end
+        if scroll > 0 then scroll = 0 end
+        self.list:setYScroll(scroll)
     end
 end
 
-function DelHor_EventListUI:getSelectedEvent()
-    if not self.list then return nil end
-    if not self.list.selected then return nil end
-    if self.list.selected < 1 then return nil end
-
-    local item = self.list.items[self.list.selected]
-    if not item then return nil end
-    return item.item
+function DelHor_EventListUI:onSearchChange()
+    self:refresh(true)
 end
 
-function DelHor_EventListUI:getSelectedIndex()
-    local event = self:getSelectedEvent()
-    if not event then return nil end
-    return event.index
+-- Events that are both selected and visible under the current search. What
+-- the admin cannot see is never edited or deleted.
+function DelHor_EventListUI:getSelectedEvents()
+    local events = {}
+    if not self.list then return events end
+    for i, item in ipairs(self.list.items) do
+        if self.selectedSet[item.item.index] then
+            table.insert(events, item.item)
+        end
+    end
+    return events
+end
+
+function DelHor_EventListUI:rowOfIndex(index)
+    for i, item in ipairs(self.list.items) do
+        if item.item.index == index then return i end
+    end
+    return nil
+end
+
+-- Replaces the list's own handler: plain click picks one row, Ctrl+click
+-- toggles a row, Shift+click selects the range from the last clicked row.
+function DelHor_EventListUI.onListMouseDown(list, x, y)
+    local self = list.ownerWindow
+    if #list.items == 0 then return end
+
+    local row = list:rowAt(x, y)
+    if row > #list.items then row = #list.items end
+    if row < 1 then return end
+
+    getSoundManager():playUISound("UISelectListItem")
+    list.selected = row
+
+    local index = list.items[row].item.index
+    local anchorRow = self.anchorIndex and self:rowOfIndex(self.anchorIndex)
+
+    if isShiftKeyDown() and anchorRow then
+        if not isCtrlKeyDown() then
+            self.selectedSet = {}
+        end
+        local first = math.min(anchorRow, row)
+        local last = math.max(anchorRow, row)
+        for r = first, last do
+            self.selectedSet[list.items[r].item.index] = true
+        end
+        return
+    end
+
+    if isCtrlKeyDown() then
+        if self.selectedSet[index] then
+            self.selectedSet[index] = nil
+        else
+            self.selectedSet[index] = true
+        end
+    else
+        self.selectedSet = {}
+        self.selectedSet[index] = true
+    end
+    self.anchorIndex = index
+end
+
+function DelHor_EventListUI.drawListItem(list, y, item, alt)
+    local height = list.itemheight
+    item.height = height
+
+    if (y + list:getYScroll() + height < 0) or (y + list:getYScroll() >= list.height) then
+        return y + height
+    end
+
+    local self = list.ownerWindow
+    local event = item.item
+
+    if self.selectedSet[event.index] then
+        list:drawSelection(0, y, list:getWidth(), height - 1)
+    elseif (list.mouseoverselected == item.index) and list:isMouseOver() and not list:isMouseOverScrollBar() then
+        list:drawMouseOverHighlight(0, y, list:getWidth(), height - 1)
+    end
+    list:drawRectBorder(0, y, list:getWidth(), height, 0.5, list.borderColor.r, list.borderColor.g, list.borderColor.b)
+
+    local textY = y + (height - FONT_HGT_SMALL) / 2
+    local c = list.textColor
+    if event.spent then
+        list:drawText(item.text, 15, textY, 0.6, 0.6, 0.6, 1, UIFont.Small)
+    else
+        list:drawText(item.text, 15, textY, c.r, c.g, c.b, c.a, UIFont.Small)
+    end
+
+    if item.description then
+        list:drawText("-  " .. item.description, 15 + item.textWid + 20, textY, 0.6, 0.6, 0.6, 1, UIFont.Small)
+    end
+
+    return y + height
+end
+
+function DelHor_EventListUI:openEditor(event)
+    local square = nil
+    if event.centralSquare then
+        square = getCell():getGridSquare(event.centralSquare.x, event.centralSquare.y, event.centralSquare.z)
+    end
+
+    local ui = DelHor_SpawnHordeUI:new(0, 0, self.chr, square, event)
+    ui:initialise()
+    ui:addToUIManager()
+end
+
+function DelHor_EventListUI:onListDoubleClick(event)
+    if not event then return end
+    self.selectedSet = {}
+    self.selectedSet[event.index] = true
+    self.anchorIndex = event.index
+    self:openEditor(event)
 end
 
 function DelHor_EventListUI:onNew()
@@ -147,24 +322,84 @@ function DelHor_EventListUI:onNew()
 end
 
 function DelHor_EventListUI:onEdit()
-    local event = self:getSelectedEvent()
-    if not event then return end
+    local events = self:getSelectedEvents()
+    if #events == 0 then return end
 
-    local square = nil
-    if event.centralSquare then
-        square = getCell():getGridSquare(event.centralSquare.x, event.centralSquare.y, event.centralSquare.z)
+    if #events == 1 then
+        self:openEditor(events[1])
+        return
     end
 
-    local ui = DelHor_SpawnHordeUI:new(0, 0, self.chr, square, event)
+    local ui = DelHor_SpawnHordeUI:new(0, 0, self.chr, nil, nil, events)
     ui:initialise()
     ui:addToUIManager()
 end
 
-function DelHor_EventListUI:onDelete()
-    local event = self:getSelectedEvent()
-    if not event then return end
+function DelHor_EventListUI:sendDelete(events)
+    if #events == 1 then
+        sendClientCommand(self.chr, DelHorEvents.MODULE, "DeleteEvent", { index = events[1].index })
+    else
+        local indexes = {}
+        for i, event in ipairs(events) do
+            indexes[i] = event.index
+        end
+        sendClientCommand(self.chr, DelHorEvents.MODULE, "DeleteEvents", { indexes = indexes })
+    end
 
-    sendClientCommand(self.chr, DelHorEvents.MODULE, "DeleteEvent", { index = event.index })
+    for i, event in ipairs(events) do
+        self.selectedSet[event.index] = nil
+    end
+end
+
+-- ISModalDialog calls back as onclick(target, button, param1, param2).
+function DelHor_EventListUI:onDeleteConfirmed(button, events)
+    if button.internal ~= "YES" then return end
+    self:sendDelete(events)
+end
+
+function DelHor_EventListUI:onDelete()
+    local events = self:getSelectedEvents()
+    if #events == 0 then return end
+
+    if #events == 1 then
+        self:sendDelete(events)
+        return
+    end
+
+    -- A Shift+click too many should not cost a hundred events.
+    local width = 300
+    local height = 120
+    local modal = ISModalDialog:new(
+            getPlayerScreenLeft(self.playerNum) + (getPlayerScreenWidth(self.playerNum) - width) / 2,
+            getPlayerScreenTop(self.playerNum) + (getPlayerScreenHeight(self.playerNum) - height) / 2,
+            width, height, getText("IGUI_DelHor_DeleteConfirm", #events), true,
+            self, DelHor_EventListUI.onDeleteConfirmed, self.playerNum, events)
+    modal:initialise()
+    modal:addToUIManager()
+end
+
+function DelHor_EventListUI:onSelectAll()
+    local events = {}
+    for i, item in ipairs(self.list.items) do
+        table.insert(events, item.item)
+    end
+
+    -- Second press on a fully selected list clears it.
+    local allSelected = #events > 0
+    for i, event in ipairs(events) do
+        if not self.selectedSet[event.index] then
+            allSelected = false
+            break
+        end
+    end
+
+    for i, event in ipairs(events) do
+        if allSelected then
+            self.selectedSet[event.index] = nil
+        else
+            self.selectedSet[event.index] = true
+        end
+    end
 end
 
 function DelHor_EventListUI:prerender()
@@ -176,17 +411,29 @@ function DelHor_EventListUI:prerender()
         self:refresh()
     end
 
-    local hasSelection = self:getSelectedEvent() ~= nil
-    self.editButton:setEnable(hasSelection)
-    self.deleteButton:setEnable(hasSelection)
+    local selectedCount = #self:getSelectedEvents()
+    self.selectedCount = selectedCount
+    self.editButton:setEnable(selectedCount > 0)
+    self.deleteButton:setEnable(selectedCount > 0)
+    self.selectAllButton:setEnable(self.list:size() > 0)
 end
 
 function DelHor_EventListUI:render()
     ISCollapsableWindow.render(self)
 
+    if self.isCollapsed then return end
+
+    local total = DelHorEvents.eventList and #DelHorEvents.eventList or 0
+    self:drawText(getText("IGUI_DelHor_SelectedCount", self.selectedCount or 0, self.list:size(), total) ..
+            "    " .. getText("IGUI_DelHor_MultiSelectHint"),
+            self.countX, self.countY, 0.7, 0.7, 0.7, 1, UIFont.Small)
+
     if self.list and self.list:size() == 0 then
-        self:drawText(getText("IGUI_DelHor_NoEvents"),
-                self.list.x + UI_BORDER_SPACING, self.list.y + UI_BORDER_SPACING,
+        local text = getText("IGUI_DelHor_NoEvents")
+        if total > 0 then
+            text = getText("IGUI_DelHor_NothingFound")
+        end
+        self:drawText(text, self.list.x + UI_BORDER_SPACING, self.list.y + UI_BORDER_SPACING,
                 0.7, 0.7, 0.7, 1, UIFont.Small)
     end
 end
@@ -201,8 +448,8 @@ function DelHor_EventListUI:close()
 end
 
 function DelHor_EventListUI:new(x, y, character)
-    local width = 620
-    local height = 380
+    local width = 900
+    local height = 480
 
     local o = ISCollapsableWindow.new(self, x, y, width, height)
     o.playerNum = character:getPlayerNum()
@@ -215,6 +462,8 @@ function DelHor_EventListUI:new(x, y, character)
     o.anchorRight = true
     o.anchorTop = true
     o.anchorBottom = true
+    -- event.index -> true. Survives the list being refreshed or replaced.
+    o.selectedSet = {}
 
     if x == 0 then
         o:setX(getPlayerScreenLeft(o.playerNum) + (getPlayerScreenWidth(o.playerNum) - width) / 2)

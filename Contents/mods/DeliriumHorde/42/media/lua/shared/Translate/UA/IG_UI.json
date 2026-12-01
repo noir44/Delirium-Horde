@@ -18,5 +18,17 @@
     "IGUI_DelHor_NoEvents": "Подій поки немає",
     "IGUI_DelHor_Spent": "вичерпано",
     "IGUI_DelHor_PickedSquare": "Обрана клітинка",
-    "IGUI_DelHor_TriggerDistance": "Дистанція спрацювання"
+    "IGUI_DelHor_TriggerDistance": "Дистанція спрацювання",
+    "IGUI_DelHor_Description": "Опис",
+    "IGUI_DelHor_Search": "Пошук за назвою",
+    "IGUI_DelHor_SelectAll": "Виділити всі",
+    "IGUI_DelHor_SelectedCount": "Вибрано: %1   Показано: %2 з %3",
+    "IGUI_DelHor_MultiSelectHint": "Ctrl+клік: декілька, Shift+клік: діапазон",
+    "IGUI_DelHor_NothingFound": "Нічого не знайдено",
+    "IGUI_DelHor_BulkEditTitle": "Редагування подій: %1",
+    "IGUI_DelHor_BulkHint": "Змінюються лише позначені рядки. Правка поля позначає його сама.",
+    "IGUI_DelHor_LoopAdd": "Додати",
+    "IGUI_DelHor_LoopSet": "Встановити",
+    "IGUI_DelHor_ZombieFlags": "Стан зомбі",
+    "IGUI_DelHor_DeleteConfirm": "Видалити подій: %1?"
 }
