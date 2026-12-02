@@ -10,6 +10,8 @@ local FONT_HGT_SMALL = getTextManager():getFontHeight(UIFont.Small)
 local UI_BORDER_SPACING = 10
 local BUTTON_HGT = FONT_HGT_SMALL + 6
 local SEARCH_WID = 260
+local ROW_GAP = 4
+local BUTTON_BOTTOM_GAP = 4
 
 -- Only one of these is worth having open; a second copy would just show the
 -- same list and fight over the selection.
@@ -43,12 +45,28 @@ function DelHor_EventListUI:createChildren()
 
     self.countX = self.search:getRight() + UI_BORDER_SPACING
     self.countY = y + (BUTTON_HGT - FONT_HGT_SMALL) / 2
-    y = y + BUTTON_HGT + UI_BORDER_SPACING
+    y = y + BUTTON_HGT + ROW_GAP
 
-    local listBottom = self:getHeight() - UI_BORDER_SPACING * 2 - BUTTON_HGT
+    -- The hint gets a line of its own: next to the counter it ran past the
+    -- right edge of anything narrower than a full-HD window.
+    self.hintX = x
+    self.hintY = y
+    y = y + FONT_HGT_SMALL + UI_BORDER_SPACING
+
+    -- The bottom strip of the window is its resize handle; keep the buttons
+    -- clear of it, or they sit under the frame and lose clicks to it.
+    local buttonY = self:getHeight() - self:resizeWidgetHeight() - BUTTON_BOTTOM_GAP - BUTTON_HGT
+    local listBottom = buttonY - UI_BORDER_SPACING
 
     self.list = ISScrollingListBox:new(x, y, self:getWidth() - x * 2, listBottom - y)
     self.list:initialise()
+    -- Anchors are copied to the Java object in instantiate(); set after it
+    -- they do nothing, and the list kept its width while the window shrank,
+    -- taking the scroll bar out past the window's right edge.
+    self.list.anchorTop = true
+    self.list.anchorBottom = true
+    self.list.anchorLeft = true
+    self.list.anchorRight = true
     self.list:instantiate()
     self.list.itemheight = BUTTON_HGT
     self.list.selected = 0
@@ -59,10 +77,6 @@ function DelHor_EventListUI:createChildren()
     self.list.doDrawItem = DelHor_EventListUI.drawListItem
     self.list.onMouseDown = DelHor_EventListUI.onListMouseDown
     self.list:setOnMouseDoubleClick(self, DelHor_EventListUI.onListDoubleClick)
-    self.list.anchorTop = true
-    self.list.anchorBottom = true
-    self.list.anchorLeft = true
-    self.list.anchorRight = true
     self:addChild(self.list)
 
     local buttonWid = UI_BORDER_SPACING * 2 + math.max(
@@ -72,7 +86,7 @@ function DelHor_EventListUI:createChildren()
             getTextManager():MeasureStringX(UIFont.Small, getText("ContextMenu_DelHor_NewEvent")),
             getTextManager():MeasureStringX(UIFont.Small, getText("UI_Close")))
 
-    y = self:getHeight() - UI_BORDER_SPACING - BUTTON_HGT
+    y = buttonY
 
     self.newButton = self:addBottomButton(x, y, buttonWid,
             getText("ContextMenu_DelHor_NewEvent"), DelHor_EventListUI.onNew)
@@ -85,15 +99,34 @@ function DelHor_EventListUI:createChildren()
             getText("IGUI_DelHor_SelectAll"), DelHor_EventListUI.onSelectAll)
 
     self.closeButton2 = self:addBottomButton(self:getWidth() - buttonWid - x, y, buttonWid,
-            getText("UI_Close"), DelHor_EventListUI.close)
+            getText("UI_Close"), DelHor_EventListUI.close, true)
+
+    -- Never narrower than the button row or the search line, never shorter
+    -- than a few rows of list.
+    local countWid = getTextManager():MeasureStringX(UIFont.Small,
+            getText("IGUI_DelHor_SelectedCount", 999, 999, 999))
+    self.minimumWidth = math.max(
+            self.selectAllButton:getRight() + UI_BORDER_SPACING * 2 + buttonWid + x,
+            self.countX + countWid + x,
+            self.hintX + getTextManager():MeasureStringX(UIFont.Small, getText("IGUI_DelHor_MultiSelectHint")) + x)
+    self.minimumHeight = self.list:getY() + BUTTON_HGT * 5 +
+            (self:getHeight() - listBottom)
+
+    if self:getWidth() < self.minimumWidth then
+        self:setWidth(self.minimumWidth)
+    end
 
     self:refresh()
 end
 
-function DelHor_EventListUI:addBottomButton(x, y, width, title, onClick)
+function DelHor_EventListUI:addBottomButton(x, y, width, title, onClick, anchorRight)
     local button = ISButton:new(x, y, width, BUTTON_HGT, title, self, onClick)
     button.anchorTop = false
     button.anchorBottom = true
+    if anchorRight then
+        button.anchorLeft = false
+        button.anchorRight = true
+    end
     button:initialise()
     button:instantiate()
     button.borderColor = {r=1, g=1, b=1, a=0.1}
@@ -424,9 +457,10 @@ function DelHor_EventListUI:render()
     if self.isCollapsed then return end
 
     local total = DelHorEvents.eventList and #DelHorEvents.eventList or 0
-    self:drawText(getText("IGUI_DelHor_SelectedCount", self.selectedCount or 0, self.list:size(), total) ..
-            "    " .. getText("IGUI_DelHor_MultiSelectHint"),
+    self:drawText(getText("IGUI_DelHor_SelectedCount", self.selectedCount or 0, self.list:size(), total),
             self.countX, self.countY, 0.7, 0.7, 0.7, 1, UIFont.Small)
+    self:drawText(getText("IGUI_DelHor_MultiSelectHint"),
+            self.hintX, self.hintY, 0.55, 0.55, 0.55, 1, UIFont.Small)
 
     if self.list and self.list:size() == 0 then
         local text = getText("IGUI_DelHor_NoEvents")
