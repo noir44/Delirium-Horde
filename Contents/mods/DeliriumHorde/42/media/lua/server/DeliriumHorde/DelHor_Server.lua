@@ -315,6 +315,47 @@ DelHorEvents.TriggerEvent = function(index, playerObj)
     DelHorEvents.UpdateClients()
 end
 
+-- One group per actual spawn, including repeated events. Both the id and
+-- the marker matter because the engine recycles zombie objects.
+local waves = {}
+local waveId = 0
+
+local function collectWaves(points)
+    for w = #waves, 1, -1 do
+        local members = waves[w]
+        local x, y, count = 0, 0, 0
+        for i = #members, 1, -1 do
+            local member = members[i]
+            local z = member.zombie
+            if z:isDead() or not z:getCurrentSquare()
+                    or (isServer() and (member.onlineId == -1 or z:getOnlineID() ~= member.onlineId))
+                    or z:getModData().DelHorWave ~= members.id then
+                members[i] = members[#members]
+                members[#members] = nil
+            else
+                count = count + 1
+                if points then
+                    x = x + z:getX()
+                    y = y + z:getY()
+                end
+            end
+        end
+        if count == 0 then
+            table.remove(waves, w)
+        elseif points then
+            points[#points + 1] = { x = x / count, y = y / count }
+        end
+    end
+end
+
+if not isServer() then
+    function DelHorEvents.localMapPoints()
+        local points = {}
+        collectWaves(points)
+        return points
+    end
+end
+
 DelHorEvents.SpawnHorde = function(index, playerObj)
     if not playerObj then return end
 
@@ -328,6 +369,8 @@ DelHorEvents.SpawnHorde = function(index, playerObj)
     local square = event.centralSquare
     local radius = event.radius
 
+    waveId = waveId + 1
+    local members = { id = waveId }
     for i = 1, event.zNumber do
         local x = ZombRand(square.x - radius, square.x + radius + 1)
         local y = ZombRand(square.y - radius, square.y + radius + 1)
@@ -335,14 +378,25 @@ DelHorEvents.SpawnHorde = function(index, playerObj)
         -- B42 signature. B41 took 11 arguments and ended on health; B42 has no
         -- such overload - isInvulnerable and isSitting sit between knockedDown
         -- and health. See vanilla client/DebugUIs/ISSpawnHordeUI.lua.
-        addZombiesInOutfit(x, y, square.z, 1,
+        local spawned = addZombiesInOutfit(x, y, square.z, 1,
             event.zOutfit, event.femChance,
             event.isCrawler, event.isFallOnFront, event.isFakeDead, event.isKnockedDown,
             event.isInvulnerable, event.isSitting, event.zHealth)
+        if spawned then
+            for j = 0, spawned:size() - 1 do
+                local z = spawned:get(j)
+                if z then
+                    z:getModData().DelHorWave = waveId
+                    members[#members + 1] = { zombie = z, onlineId = z:getOnlineID() }
+                end
+            end
+        end
     end
+    if #members > 0 then waves[#waves + 1] = members end
 end
 
 local function everyMinute()
+    collectWaves(nil)
     if not DelHorEvents.eventList then return end
 
     for i, event in ipairs(DelHorEvents.eventList) do
@@ -369,7 +423,12 @@ end
 local function onClientCommand(module, command, playerObj, args)
     if module ~= DelHorEvents.MODULE then return end
 
-    if command == "AddEvent" then
+    if command == "RequestMap" then
+        if not playerObj or not isAdminPlayer(playerObj) then return end
+        local points = {}
+        collectWaves(points)
+        sendServerCommand(playerObj, DelHorEvents.MODULE, "MapPoints", { points = points })
+    elseif command == "AddEvent" then
         DelHorEvents.AddEvent(args, playerObj)
     elseif command == "UpdateEvent" then
         DelHorEvents.UpdateEvent(args and args.index, args, playerObj)
@@ -387,6 +446,7 @@ local function onClientCommand(module, command, playerObj, args)
 end
 
 local function onInitGlobalModData()
+    waves = {}
     DelHorEvents.eventList = ModData.getOrCreate(DelHorEvents.MODDATA_KEY)
 end
 

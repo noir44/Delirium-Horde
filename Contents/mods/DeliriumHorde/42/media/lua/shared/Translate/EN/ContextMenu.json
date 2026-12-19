@@ -1,4 +1,6 @@
 {
+    "ContextMenu_DelHor_ShowMap": "Show live hordes on map",
+    "ContextMenu_DelHor_HideMap": "Hide hordes on map",
     "ContextMenu_DelHor_Event": "Horde Event",
     "ContextMenu_DelHor_NewEvent": "New Event",
     "ContextMenu_DelHor_EditEvent": "Manage Events",

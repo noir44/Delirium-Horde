@@ -1,4 +1,6 @@
 {
+    "ContextMenu_DelHor_ShowMap": "Показать живые орды на карте",
+    "ContextMenu_DelHor_HideMap": "Скрыть орды на карте",
     "ContextMenu_DelHor_Event": "Событие орды",
     "ContextMenu_DelHor_NewEvent": "Новое событие",
     "ContextMenu_DelHor_EditEvent": "Управление событиями",
