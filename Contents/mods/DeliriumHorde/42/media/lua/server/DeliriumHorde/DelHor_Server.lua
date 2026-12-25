@@ -315,44 +315,153 @@ DelHorEvents.TriggerEvent = function(index, playerObj)
     DelHorEvents.UpdateClients()
 end
 
--- One group per actual spawn, including repeated events. Both the id and
--- the marker matter because the engine recycles zombie objects.
-local waves = {}
-local waveId = 0
+-- Live hordes for the map and the manage window. One wave per actual spawn,
+-- repeats included. The wave's zombies carry its id in modData, and the
+-- server finds them by scanning the cell's zombie list: zombies go away with
+-- their chunk and come back with it (modData kept, new onlineID), so a
+-- reference kept from the spawn is lost for good the first time nobody is
+-- near the horde. Waves live in global ModData (server only, never sent), so
+-- ids do not repeat after a restart and the last seen centre survives it.
+local WAVE_MARK = "DelHorHorde"
+local WAVES_KEY = "DelHor.waves"
+local SCAN_MS = 1000
+-- Not seen for this long (game hours) and the wave is forgotten.
+local STALE_HOURS = 168
+-- Its centre is loaded, none of its zombies are: gone after this long.
+local GONE_HOURS = 6
 
-local function collectWaves(points)
-    for w = #waves, 1, -1 do
-        local members = waves[w]
-        local x, y, count = 0, 0, 0
-        for i = #members, 1, -1 do
-            local member = members[i]
-            local z = member.zombie
-            if z:isDead() or not z:getCurrentSquare()
-                    or (isServer() and (member.onlineId == -1 or z:getOnlineID() ~= member.onlineId))
-                    or z:getModData().DelHorWave ~= members.id then
-                members[i] = members[#members]
-                members[#members] = nil
-            else
-                count = count + 1
-                if points then
-                    x = x + z:getX()
-                    y = y + z:getY()
+local waveStore = nil
+local lastScan = 0
+
+local function waves()
+    if not waveStore then
+        waveStore = ModData.getOrCreate(WAVES_KEY)
+        if type(waveStore.list) ~= "table" then waveStore.list = {} end
+        waveStore.nextId = tonumber(waveStore.nextId) or 1
+    end
+    return waveStore
+end
+
+local function worldHours()
+    return getGameTime():getWorldAgeHours()
+end
+
+local function scanWaves(force)
+    local store = waves()
+    local now = getTimestampMs()
+    if not force and now - lastScan < SCAN_MS then return store end
+    lastScan = now
+
+    local sums = {}
+    local cell = getCell()
+    local zombies = cell and cell:getZombieList()
+    if zombies then
+        for i = 0, zombies:size() - 1 do
+            local z = zombies:get(i)
+            if z and z:hasModData() and not z:isDead() then
+                local id = tonumber(z:getModData()[WAVE_MARK])
+                if id and store.list[id] then
+                    local sum = sums[id]
+                    if not sum then
+                        sum = { x = 0, y = 0, z = 0, n = 0 }
+                        sums[id] = sum
+                    end
+                    sum.x = sum.x + z:getX()
+                    sum.y = sum.y + z:getY()
+                    sum.z = sum.z + z:getZ()
+                    sum.n = sum.n + 1
                 end
             end
         end
-        if count == 0 then
-            table.remove(waves, w)
-        elseif points then
-            points[#points + 1] = { x = x / count, y = y / count }
+    end
+
+    local hours = worldHours()
+    local drop = {}
+    for id, wave in pairs(store.list) do
+        local sum = sums[id]
+        if sum then
+            wave.x = sum.x / sum.n
+            wave.y = sum.y / sum.n
+            wave.z = math.floor(sum.z / sum.n + 0.5)
+            wave.count = sum.n
+            wave.live = true
+            wave.seen = hours
+            wave.goneSince = nil
+        else
+            wave.count = 0
+            wave.live = false
+            local alive = (wave.spawned or 0) - (wave.killed or 0)
+            if alive <= 0 or hours - (tonumber(wave.seen) or hours) > STALE_HOURS then
+                drop[#drop + 1] = id
+            elseif cell and wave.x and cell:getGridSquare(math.floor(wave.x), math.floor(wave.y),
+                    wave.z or 0) then
+                -- Where it was last seen is loaded again and nobody is there.
+                wave.goneSince = wave.goneSince or hours
+                if hours - wave.goneSince >= GONE_HOURS then
+                    drop[#drop + 1] = id
+                end
+            else
+                wave.goneSince = nil
+            end
         end
+    end
+    for _, id in ipairs(drop) do
+        store.list[id] = nil
+    end
+    return store
+end
+
+local function hordeList()
+    local store = scanWaves(false)
+    local list = {}
+    for id, wave in pairs(store.list) do
+        if wave.x and wave.y then
+            list[#list + 1] = {
+                id = id,
+                event = wave.event,
+                name = wave.name,
+                count = wave.count or 0,
+                alive = math.max(0, (wave.spawned or 0) - (wave.killed or 0)),
+                x = wave.x,
+                y = wave.y,
+                z = wave.z or 0,
+                live = wave.live == true,
+            }
+        end
+    end
+    table.sort(list, function(a, b) return a.id < b.id end)
+    return list
+end
+
+-- The square to put an admin on: the middle of the zombies seen right now,
+-- or where the horde was last seen if its chunk is not loaded.
+local function hordeCentre(id)
+    local store = scanWaves(true)
+    local wave = store.list[tonumber(id)]
+    if not wave or not wave.x or not wave.y then return nil end
+    return math.floor(wave.x) + 0.5, math.floor(wave.y) + 0.5, wave.z or 0
+end
+
+local function onZombieDead(zombie)
+    if not zombie or not zombie:hasModData() then return end
+    local modData = zombie:getModData()
+    local id = tonumber(modData[WAVE_MARK])
+    if not id then return end
+    -- Counted once: the body keeps nothing that could count it again.
+    modData[WAVE_MARK] = nil
+    local wave = waves().list[id]
+    if wave then
+        wave.killed = (wave.killed or 0) + 1
     end
 end
 
 if not isServer() then
-    function DelHorEvents.localMapPoints()
-        local points = {}
-        collectWaves(points)
-        return points
+    function DelHorEvents.localHordes()
+        return hordeList()
+    end
+
+    function DelHorEvents.localHordeCentre(id)
+        return hordeCentre(id)
     end
 end
 
@@ -369,8 +478,9 @@ DelHorEvents.SpawnHorde = function(index, playerObj)
     local square = event.centralSquare
     local radius = event.radius
 
-    waveId = waveId + 1
-    local members = { id = waveId }
+    local store = waves()
+    local id = store.nextId
+    local marked = 0
     for i = 1, event.zNumber do
         local x = ZombRand(square.x - radius, square.x + radius + 1)
         local y = ZombRand(square.y - radius, square.y + radius + 1)
@@ -386,17 +496,31 @@ DelHorEvents.SpawnHorde = function(index, playerObj)
             for j = 0, spawned:size() - 1 do
                 local z = spawned:get(j)
                 if z then
-                    z:getModData().DelHorWave = waveId
-                    members[#members + 1] = { zombie = z, onlineId = z:getOnlineID() }
+                    z:getModData()[WAVE_MARK] = id
+                    marked = marked + 1
                 end
             end
         end
     end
-    if #members > 0 then waves[#waves + 1] = members end
+    if marked > 0 then
+        store.nextId = id + 1
+        store.list[id] = {
+            event = event.index,
+            name = event.name,
+            spawned = marked,
+            killed = 0,
+            count = marked,
+            x = square.x + 0.5,
+            y = square.y + 0.5,
+            z = square.z,
+            live = true,
+            seen = worldHours(),
+        }
+    end
 end
 
 local function everyMinute()
-    collectWaves(nil)
+    scanWaves(true)
     if not DelHorEvents.eventList then return end
 
     for i, event in ipairs(DelHorEvents.eventList) do
@@ -423,11 +547,18 @@ end
 local function onClientCommand(module, command, playerObj, args)
     if module ~= DelHorEvents.MODULE then return end
 
-    if command == "RequestMap" then
+    if command == "RequestHordes" then
         if not playerObj or not isAdminPlayer(playerObj) then return end
-        local points = {}
-        collectWaves(points)
-        sendServerCommand(playerObj, DelHorEvents.MODULE, "MapPoints", { points = points })
+        sendServerCommand(playerObj, DelHorEvents.MODULE, "Hordes", { hordes = hordeList() })
+    elseif command == "TeleportHorde" then
+        -- The server only says where; the admin's client moves itself with
+        -- vanilla /teleportto, which checks the role once more.
+        if not playerObj or not isAdminPlayer(playerObj) then return end
+        local x, y, z = hordeCentre(args and args.id)
+        if x then
+            sendServerCommand(playerObj, DelHorEvents.MODULE, "TeleportTo", { x = x, y = y, z = z })
+        end
+        sendServerCommand(playerObj, DelHorEvents.MODULE, "Hordes", { hordes = hordeList() })
     elseif command == "AddEvent" then
         DelHorEvents.AddEvent(args, playerObj)
     elseif command == "UpdateEvent" then
@@ -446,10 +577,12 @@ local function onClientCommand(module, command, playerObj, args)
 end
 
 local function onInitGlobalModData()
-    waves = {}
+    waveStore = nil
+    lastScan = 0
     DelHorEvents.eventList = ModData.getOrCreate(DelHorEvents.MODDATA_KEY)
 end
 
 Events.EveryOneMinute.Add(everyMinute)
 Events.OnClientCommand.Add(onClientCommand)
 Events.OnInitGlobalModData.Add(onInitGlobalModData)
+Events.OnZombieDead.Add(onZombieDead)

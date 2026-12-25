@@ -30,5 +30,12 @@
     "IGUI_DelHor_LoopAdd": "Прибавить",
     "IGUI_DelHor_LoopSet": "Установить",
     "IGUI_DelHor_ZombieFlags": "Состояние зомби",
-    "IGUI_DelHor_DeleteConfirm": "Удалить событий: %1?"
+    "IGUI_DelHor_DeleteConfirm": "Удалить событий: %1?",
+    "IGUI_DelHor_LiveHordes": "Живые орды: %1",
+    "IGUI_DelHor_NoHordes": "Живых орд нет",
+    "IGUI_DelHor_ShowMap": "Показать орды на карте",
+    "IGUI_DelHor_HideMap": "Скрыть орды на карте",
+    "IGUI_DelHor_Teleport": "Телепорт",
+    "IGUI_DelHor_HordeZombies": "зомби: %1",
+    "IGUI_DelHor_HordeNotLoaded": "не загружена, последнее место"
 }

@@ -12,6 +12,7 @@ local BUTTON_HGT = FONT_HGT_SMALL + 6
 local SEARCH_WID = 260
 local ROW_GAP = 4
 local BUTTON_BOTTOM_GAP = 4
+local HORDE_ROWS = 4
 
 -- Only one of these is worth having open; a second copy would just show the
 -- same list and fight over the selection.
@@ -56,7 +57,11 @@ function DelHor_EventListUI:createChildren()
     -- The bottom strip of the window is its resize handle; keep the buttons
     -- clear of it, or they sit under the frame and lose clicks to it.
     local buttonY = self:getHeight() - self:resizeWidgetHeight() - BUTTON_BOTTOM_GAP - BUTTON_HGT
-    local listBottom = buttonY - UI_BORDER_SPACING
+    -- Live hordes sit between the event list and the buttons and keep their
+    -- height; the event list takes whatever the window gives.
+    local hordeListY = buttonY - UI_BORDER_SPACING - BUTTON_HGT * HORDE_ROWS
+    local hordeHeaderY = hordeListY - ROW_GAP - BUTTON_HGT
+    local listBottom = hordeHeaderY - UI_BORDER_SPACING
 
     self.list = ISScrollingListBox:new(x, y, self:getWidth() - x * 2, listBottom - y)
     self.list:initialise()
@@ -78,6 +83,31 @@ function DelHor_EventListUI:createChildren()
     self.list.onMouseDown = DelHor_EventListUI.onListMouseDown
     self.list:setOnMouseDoubleClick(self, DelHor_EventListUI.onListDoubleClick)
     self:addChild(self.list)
+
+    self.hordeList = ISScrollingListBox:new(x, hordeListY, self:getWidth() - x * 2, BUTTON_HGT * HORDE_ROWS)
+    self.hordeList:initialise()
+    self.hordeList.anchorTop = false
+    self.hordeList.anchorBottom = true
+    self.hordeList.anchorLeft = true
+    self.hordeList.anchorRight = true
+    self.hordeList:instantiate()
+    self.hordeList.itemheight = BUTTON_HGT
+    self.hordeList.selected = 0
+    self.hordeList.joypadParent = self
+    self.hordeList.font = UIFont.Small
+    self.hordeList.drawBorder = true
+    self.hordeList.ownerWindow = self
+    self.hordeList.doDrawItem = DelHor_EventListUI.drawHordeItem
+    self.hordeList.onMouseDown = DelHor_EventListUI.onHordeMouseDown
+    self:addChild(self.hordeList)
+    self.teleportWid = UI_BORDER_SPACING * 2 +
+            getTextManager():MeasureStringX(UIFont.Small, getText("IGUI_DelHor_Teleport"))
+
+    local mapButtonWid = UI_BORDER_SPACING * 2 + math.max(
+            getTextManager():MeasureStringX(UIFont.Small, getText("IGUI_DelHor_ShowMap")),
+            getTextManager():MeasureStringX(UIFont.Small, getText("IGUI_DelHor_HideMap")))
+    self.mapButton = self:addBottomButton(self:getWidth() - mapButtonWid - x, hordeHeaderY, mapButtonWid,
+            getText("IGUI_DelHor_ShowMap"), DelHor_EventListUI.onToggleMap, true)
 
     local buttonWid = UI_BORDER_SPACING * 2 + math.max(
             getTextManager():MeasureStringX(UIFont.Small, getText("IGUI_DelHor_Edit")),
@@ -108,7 +138,9 @@ function DelHor_EventListUI:createChildren()
     self.minimumWidth = math.max(
             self.selectAllButton:getRight() + UI_BORDER_SPACING * 2 + buttonWid + x,
             self.countX + countWid + x,
-            self.hintX + getTextManager():MeasureStringX(UIFont.Small, getText("IGUI_DelHor_MultiSelectHint")) + x)
+            self.hintX + getTextManager():MeasureStringX(UIFont.Small, getText("IGUI_DelHor_MultiSelectHint")) + x,
+            x + getTextManager():MeasureStringX(UIFont.Small, getText("IGUI_DelHor_LiveHordes", 999)) +
+                    UI_BORDER_SPACING * 2 + mapButtonWid + x)
     self.minimumHeight = self.list:getY() + BUTTON_HGT * 5 +
             (self:getHeight() - listBottom)
 
@@ -117,6 +149,7 @@ function DelHor_EventListUI:createChildren()
     end
 
     self:refresh()
+    self:refreshHordes()
 end
 
 function DelHor_EventListUI:addBottomButton(x, y, width, title, onClick, anchorRight)
@@ -326,6 +359,97 @@ function DelHor_EventListUI.drawListItem(list, y, item, alt)
     return y + height
 end
 
+-- Live hordes come from the server every 2 s while this window is open.
+-- Rebuilt only when a new list arrives; the scroll position is kept.
+function DelHor_EventListUI:refreshHordes()
+    local list, version = DelHorEvents.getHordes()
+    self.hordesVersion = version
+
+    local scroll = self.hordeList:getYScroll()
+    self.hordeList:clear()
+    self.hordeList.selected = 0
+
+    for _, horde in ipairs(list) do
+        local count = horde.live and horde.count or horde.alive
+        local text = DelHorEvents.hordeLabel(horde) ..
+                "   " .. getText("IGUI_DelHor_HordeZombies", tostring(count)) ..
+                "   [" .. tostring(math.floor(horde.x)) .. ", " .. tostring(math.floor(horde.y)) ..
+                ", " .. tostring(horde.z) .. "]"
+        if not horde.live then
+            text = text .. "   (" .. getText("IGUI_DelHor_HordeNotLoaded") .. ")"
+        end
+        self.hordeList:addItem(text, horde)
+    end
+
+    local total = self.hordeList:size() * self.hordeList.itemheight
+    self.hordeList:setScrollHeight(total)
+    self.hordeList.smoothScrollTargetY = nil
+    self.hordeList.smoothScrollY = nil
+    local minScroll = -math.max(0, total - self.hordeList:getHeight())
+    if scroll < minScroll then scroll = minScroll end
+    if scroll > 0 then scroll = 0 end
+    self.hordeList:setYScroll(scroll)
+end
+
+-- The teleport button of a row, in the list's own coordinates.
+function DelHor_EventListUI:teleportRect(list)
+    local right = list:getWidth() - 2
+    if list:isVScrollBarVisible() then
+        right = list.vscroll.x - 2
+    end
+    return right - self.teleportWid, self.teleportWid
+end
+
+function DelHor_EventListUI.drawHordeItem(list, y, item, alt)
+    local height = list.itemheight
+    item.height = height
+
+    if (y + list:getYScroll() + height < 0) or (y + list:getYScroll() >= list.height) then
+        return y + height
+    end
+
+    local self = list.ownerWindow
+    local horde = item.item
+
+    list:drawRectBorder(0, y, list:getWidth(), height, 0.5, list.borderColor.r, list.borderColor.g, list.borderColor.b)
+
+    local textY = y + (height - FONT_HGT_SMALL) / 2
+    if horde.live then
+        local c = list.textColor
+        list:drawText(item.text, 15, textY, c.r, c.g, c.b, c.a, UIFont.Small)
+    else
+        list:drawText(item.text, 15, textY, 0.6, 0.6, 0.6, 1, UIFont.Small)
+    end
+
+    local bx, bw = self:teleportRect(list)
+    local over = list:isMouseOver() and not list:isMouseOverScrollBar() and
+            list:getMouseX() >= bx and list:getMouseX() < bx + bw and
+            list:getMouseY() >= y and list:getMouseY() < y + height
+    list:drawRect(bx, y + 1, bw, height - 2, over and 0.6 or 0.35, 0.3, 0.3, 0.3)
+    list:drawRectBorder(bx, y + 1, bw, height - 2, 0.5, 1, 1, 1)
+    list:drawTextCentre(getText("IGUI_DelHor_Teleport"), bx + bw / 2, textY, 1, 1, 1, 1, UIFont.Small)
+
+    return y + height
+end
+
+function DelHor_EventListUI.onHordeMouseDown(list, x, y)
+    local self = list.ownerWindow
+    if #list.items == 0 then return end
+
+    local row = list:rowAt(x, y)
+    if row < 1 or row > #list.items then return end
+
+    local bx, bw = self:teleportRect(list)
+    if x < bx or x >= bx + bw then return end
+
+    getSoundManager():playUISound("UISelectListItem")
+    DelHorEvents.teleportToHorde(getSpecificPlayer(self.playerNum), list.items[row].item.id)
+end
+
+function DelHor_EventListUI:onToggleMap()
+    DelHorEvents.toggleMap(getSpecificPlayer(self.playerNum))
+end
+
 function DelHor_EventListUI:openEditor(event)
     local square = nil
     if event.centralSquare then
@@ -444,6 +568,13 @@ function DelHor_EventListUI:prerender()
         self:refresh()
     end
 
+    DelHorEvents.wantHordes()
+    local _, hordesVersion = DelHorEvents.getHordes()
+    if self.hordesVersion ~= hordesVersion then
+        self:refreshHordes()
+    end
+    self.mapButton:setTitle(getText(DelHorEvents.isMapEnabled() and "IGUI_DelHor_HideMap" or "IGUI_DelHor_ShowMap"))
+
     local selectedCount = #self:getSelectedEvents()
     self.selectedCount = selectedCount
     self.editButton:setEnable(selectedCount > 0)
@@ -461,6 +592,14 @@ function DelHor_EventListUI:render()
             self.countX, self.countY, 0.7, 0.7, 0.7, 1, UIFont.Small)
     self:drawText(getText("IGUI_DelHor_MultiSelectHint"),
             self.hintX, self.hintY, 0.55, 0.55, 0.55, 1, UIFont.Small)
+
+    local hordeHeaderY = self.hordeList:getY() - ROW_GAP - BUTTON_HGT
+    self:drawText(getText("IGUI_DelHor_LiveHordes", self.hordeList:size()),
+            self.hordeList:getX(), hordeHeaderY + (BUTTON_HGT - FONT_HGT_SMALL) / 2, 0.85, 0.85, 0.85, 1, UIFont.Small)
+    if self.hordeList:size() == 0 then
+        self:drawText(getText("IGUI_DelHor_NoHordes"), self.hordeList.x + UI_BORDER_SPACING,
+                self.hordeList.y + (BUTTON_HGT - FONT_HGT_SMALL) / 2, 0.7, 0.7, 0.7, 1, UIFont.Small)
+    end
 
     if self.list and self.list:size() == 0 then
         local text = getText("IGUI_DelHor_NoEvents")
@@ -483,7 +622,7 @@ end
 
 function DelHor_EventListUI:new(x, y, character)
     local width = 900
-    local height = 480
+    local height = 600
 
     local o = ISCollapsableWindow.new(self, x, y, width, height)
     o.playerNum = character:getPlayerNum()
