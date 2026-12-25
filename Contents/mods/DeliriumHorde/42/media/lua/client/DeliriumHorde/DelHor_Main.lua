@@ -28,66 +28,49 @@ end
 
 DelHorEvents.canManageEvents = canManageEvents
 
--- Live hordes: dots on the world map and minimap, and the list in the manage
--- window. The map switch lives in that window, is off at login and is per
--- admin. The server answers RequestHordes only to an admin sender. Polling
--- runs only while a map with the dots on has drawn recently or the manage
--- window is open, by wall clock, not frames (fps varies).
-local POLL_MS = 2000
+-- Event centres on the world map and minimap, so an admin can see where the
+-- spawn points are thick and where they are missing. Red: the event can still
+-- fire (not spent, cooldown included); grey: its triggers are used up. Every
+-- client already holds the event list (the proximity check needs it), so the
+-- dots need no request of their own. The switch lives in the manage window,
+-- is off at login and is per admin.
 local TELEPORT_WAIT_MS = 10000
+local HOVER_PX = 8
 local mapEnabled = false
-local hordes = {}
-local hordesVersion = 0
-local lastRequest = 0
-local lastDrawn = 0
-local lastWanted = 0
 local teleportAsked = 0
 
-local function resetHordes()
+local function resetMap()
     mapEnabled = false
-    hordes = {}
-    hordesVersion = hordesVersion + 1
-    lastRequest = 0
-    lastDrawn = 0
-    lastWanted = 0
     teleportAsked = 0
-end
-
-local function setHordes(list)
-    hordes = list or {}
-    hordesVersion = hordesVersion + 1
-end
-
-local function requestHordes(player)
-    if not player or not canManageEvents() then
-        resetHordes()
-        return
-    end
-    lastRequest = getTimestampMs()
-    if isClient() then
-        sendClientCommand(player, DelHorEvents.MODULE, "RequestHordes", {})
-    elseif DelHorEvents.localHordes then
-        setHordes(DelHorEvents.localHordes())
-    end
 end
 
 function DelHorEvents.isMapEnabled()
     return mapEnabled
 end
 
-function DelHorEvents.toggleMap(player)
+function DelHorEvents.toggleMap()
     mapEnabled = not mapEnabled
-    if mapEnabled then requestHordes(player) end
 end
 
--- What the manage window shows; the version changes with every new list.
-function DelHorEvents.getHordes()
-    return hordes, hordesVersion
+-- Triggers left: the first one plus loopCycles repeats. TriggerEvent takes
+-- one per firing and marks the event spent when loopCycles drops below 0.
+function DelHorEvents.chargesLeft(event)
+    if not event or event.spent then return 0 end
+    return math.max(0, math.floor(tonumber(event.loopCycles) or 0)) + 1
 end
 
--- Called every frame by the open manage window to keep the list fresh.
-function DelHorEvents.wantHordes()
-    lastWanted = getTimestampMs()
+function DelHorEvents.eventMapText(event)
+    local charges = DelHorEvents.chargesLeft(event)
+    local text = DelHorEvents.eventLabel(event) .. "   "
+    if charges == 0 then
+        return text .. getText("IGUI_DelHor_NoChargesLeft")
+    end
+    text = text .. getText("IGUI_DelHor_ChargesLeft", tostring(charges))
+    local cooldown = tonumber(event.currCooldown)
+    if cooldown and cooldown > 0 then
+        text = text .. ", " .. getText("IGUI_DelHor_CooldownLeft", tostring(math.floor(cooldown)))
+    end
+    return text
 end
 
 local function teleportTo(player, x, y, z)
@@ -100,90 +83,94 @@ local function teleportTo(player, x, y, z)
     end
 end
 
-function DelHorEvents.teleportToHorde(player, id)
-    if not player or not id or not canManageEvents() then return end
+-- The server checks the role and answers with the centre (TeleportTo).
+function DelHorEvents.teleportToEvent(player, index)
+    if not player or not index or not canManageEvents() then return end
     if isClient() then
         teleportAsked = getTimestampMs()
-        sendClientCommand(player, DelHorEvents.MODULE, "TeleportHorde", { id = id })
-    elseif DelHorEvents.localHordeCentre then
-        local x, y, z = DelHorEvents.localHordeCentre(id)
+        sendClientCommand(player, DelHorEvents.MODULE, "TeleportEvent", { index = index })
+    elseif DelHorEvents.localEventCentre then
+        local x, y, z = DelHorEvents.localEventCentre(index)
         if x then teleportTo(player, x, y, z) end
-        requestHordes(player)
     end
 end
 
--- Event name if the event still exists, else the name it had at the spawn.
-function DelHorEvents.hordeLabel(horde)
-    local _, event = DelHorEvents.findByIndex(horde.event)
-    if event then return DelHorEvents.eventLabel(event) end
-    return DelHorEvents.eventLabel({ name = horde.name, index = horde.event })
-end
-
-Events.OnInitGlobalModData.Add(resetHordes)
-Events.OnTick.Add(function()
-    local now = getTimestampMs()
-    local mapWanted = mapEnabled and now - lastDrawn <= POLL_MS
-    if not mapWanted and now - lastWanted > POLL_MS then return end
-    if now - lastRequest >= POLL_MS then
-        requestHordes(getPlayer())
-    end
-end)
+Events.OnInitGlobalModData.Add(resetMap)
 
 Events.OnServerCommand.Add(function(module, command, args)
-    if module ~= DelHorEvents.MODULE then return end
+    if module ~= DelHorEvents.MODULE or command ~= "TeleportTo" then return end
     if not canManageEvents() then return end
-    if command == "Hordes" then
-        setHordes(args and args.hordes)
-    elseif command == "TeleportTo" then
-        -- Only an answer to this client's own recent request.
-        if teleportAsked == 0 or getTimestampMs() - teleportAsked > TELEPORT_WAIT_MS then return end
-        teleportAsked = 0
-        local player = getPlayer()
-        local x, y, z = tonumber(args and args.x), tonumber(args and args.y), tonumber(args and args.z)
-        if player and x and y and z then teleportTo(player, x, y, z) end
-    end
+    -- Only an answer to this client's own recent request.
+    if teleportAsked == 0 or getTimestampMs() - teleportAsked > TELEPORT_WAIT_MS then return end
+    teleportAsked = 0
+    local player = getPlayer()
+    local x, y, z = tonumber(args and args.x), tonumber(args and args.y), tonumber(args and args.z)
+    if player and x and y and z then teleportTo(player, x, y, z) end
 end)
 
-local function drawHordes(panel, labels)
-    if not mapEnabled or not panel.mapAPI or not canManageEvents() then return end
-    lastDrawn = getTimestampMs()
-    local font = UIFont.Small
-    local fontHgt = getTextManager():getFontHeight(font)
-    for _, horde in ipairs(hordes) do
-        if horde.x and horde.y then
-            local x = math.floor(panel.mapAPI:worldToUIX(horde.x, horde.y))
-            local y = math.floor(panel.mapAPI:worldToUIY(horde.x, horde.y))
+local function drawEvents(panel)
+    if not mapEnabled or not panel.mapAPI or not DelHorEvents.eventList then return end
+    if not canManageEvents() then return end
+
+    local mouseX, mouseY = nil, nil
+    if panel:isMouseOver() then
+        mouseX, mouseY = panel:getMouseX(), panel:getMouseY()
+    end
+    local hovered, hoveredX, hoveredY = nil, nil, nil
+    local best = HOVER_PX * HOVER_PX + 1
+
+    for _, event in ipairs(DelHorEvents.eventList) do
+        local square = event.centralSquare
+        if square and square.x and square.y then
+            local wx, wy = square.x + 0.5, square.y + 0.5
+            local x = math.floor(panel.mapAPI:worldToUIX(wx, wy))
+            local y = math.floor(panel.mapAPI:worldToUIY(wx, wy))
             if x >= 4 and y >= 4 and x + 4 < panel.width and y + 4 < panel.height then
-                -- Red: zombies seen now. Grey: not loaded, where it was last seen.
                 panel:drawRect(x - 3, y - 3, 7, 7, 1, 0.1, 0, 0)
-                if horde.live then
+                if DelHorEvents.chargesLeft(event) > 0 then
                     panel:drawRect(x - 2, y - 2, 5, 5, 1, 1, 0.15, 0.1)
                 else
                     panel:drawRect(x - 2, y - 2, 5, 5, 1, 0.65, 0.65, 0.65)
                 end
-                if labels then
-                    local count = horde.live and horde.count or horde.alive
-                    panel:drawText(tostring(count), x + 6, y - fontHgt / 2, 1, 0.9, 0.85, 1, font)
+                if mouseX then
+                    local dx, dy = mouseX - x, mouseY - y
+                    local d = dx * dx + dy * dy
+                    if d < best then
+                        best = d
+                        hovered, hoveredX, hoveredY = event, x, y
+                    end
                 end
             end
         end
+    end
+
+    if hovered then
+        local font = UIFont.Small
+        local text = DelHorEvents.eventMapText(hovered)
+        local wid = getTextManager():MeasureStringX(font, text) + 8
+        local hgt = getTextManager():getFontHeight(font) + 4
+        local lx = hoveredX + 8
+        if lx + wid > panel.width then lx = hoveredX - 8 - wid end
+        local ly = math.max(0, math.min(hoveredY - hgt / 2, panel.height - hgt))
+        panel:drawRect(lx, ly, wid, hgt, 0.8, 0, 0, 0)
+        panel:drawText(text, lx + 4, ly + 2, 1, 0.9, 0.85, 1, font)
     end
 end
 
 -- Dots first, then the rest of the chain: several mods wrap these renders,
 -- and an error in any of them must not take the dots with it.
-local function installOverlay(panel, labels)
+local function installOverlay(panel)
     local render = panel.render
     panel.render = function(self)
-        drawHordes(self, labels)
+        drawEvents(self)
         if render then render(self) end
     end
 end
 
 Events.OnGameStart.Add(function()
     if DelHorEvents.overlayInstalled then return end
-    installOverlay(ISWorldMap, true)
-    if ISMiniMapInner then installOverlay(ISMiniMapInner, false) end
+    installOverlay(ISWorldMap)
+    if ISMiniMapInner then installOverlay(ISMiniMapInner) end
     DelHorEvents.overlayInstalled = true
 end)
 

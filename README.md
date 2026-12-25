@@ -31,6 +31,13 @@ Every event also has an optional free-text **Description**.
   current count or *set* outright; either re-arms spent events;
 - **Delete** with several rows asks for confirmation first;
 - the list keeps its scroll position and selection when it is refreshed.
+- **Show points on map** (top right, admin only, off at login) puts every
+  event's centre on the world map and minimap: red while it still has
+  triggers left, grey once they are used up; hovering a dot shows the name,
+  triggers left and the cooldown;
+- **Teleport** takes the admin to the centre of the one selected event. The
+  server checks the role and answers with the square; the client then runs
+  vanilla `/teleportto`, which checks the role again.
 
 **Horde Event → Delete Event** lists the live zones by index, plus *Delete All*.
 

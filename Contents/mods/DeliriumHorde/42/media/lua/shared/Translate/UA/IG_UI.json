@@ -31,11 +31,10 @@
     "IGUI_DelHor_LoopSet": "Встановити",
     "IGUI_DelHor_ZombieFlags": "Стан зомбі",
     "IGUI_DelHor_DeleteConfirm": "Видалити подій: %1?",
-    "IGUI_DelHor_LiveHordes": "Живі орди: %1",
-    "IGUI_DelHor_NoHordes": "Живих орд немає",
-    "IGUI_DelHor_ShowMap": "Показати орди на мапі",
-    "IGUI_DelHor_HideMap": "Приховати орди на мапі",
+    "IGUI_DelHor_ShowMap": "Показати точки на мапі",
+    "IGUI_DelHor_HideMap": "Приховати точки на мапі",
     "IGUI_DelHor_Teleport": "Телепорт",
-    "IGUI_DelHor_HordeZombies": "зомбі: %1",
-    "IGUI_DelHor_HordeNotLoaded": "не завантажена, останнє місце"
+    "IGUI_DelHor_ChargesLeft": "Залишилося спрацювань: %1",
+    "IGUI_DelHor_NoChargesLeft": "Спрацювання закінчилися",
+    "IGUI_DelHor_CooldownLeft": "перезарядка: %1 хв."
 }

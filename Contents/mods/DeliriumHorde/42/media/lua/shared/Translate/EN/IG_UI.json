@@ -31,11 +31,10 @@
     "IGUI_DelHor_LoopSet": "Set",
     "IGUI_DelHor_ZombieFlags": "Zombie state",
     "IGUI_DelHor_DeleteConfirm": "Delete events: %1?",
-    "IGUI_DelHor_LiveHordes": "Live hordes: %1",
-    "IGUI_DelHor_NoHordes": "No live hordes",
-    "IGUI_DelHor_ShowMap": "Show hordes on map",
-    "IGUI_DelHor_HideMap": "Hide hordes on map",
+    "IGUI_DelHor_ShowMap": "Show points on map",
+    "IGUI_DelHor_HideMap": "Hide points on map",
     "IGUI_DelHor_Teleport": "Teleport",
-    "IGUI_DelHor_HordeZombies": "zombies: %1",
-    "IGUI_DelHor_HordeNotLoaded": "not loaded, last seen here"
+    "IGUI_DelHor_ChargesLeft": "Triggers left: %1",
+    "IGUI_DelHor_NoChargesLeft": "No triggers left",
+    "IGUI_DelHor_CooldownLeft": "cooldown: %1 min"
 }
